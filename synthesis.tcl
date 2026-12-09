@@ -374,14 +374,244 @@ Optimization improves the resulting mapped circuit to meet the specified design 
 
 
 
+============================================================================
+9. Timing analysis – Most important for Physical Design
+==================================================================================
+
+Cost Group : refclk
+
+Timing slack : 3045 ps
+
+Start-point:
+TDSP_CORE_INST_DATA_BUS_MACH_INST/
+cb_seqi/data_out_reg[0]/CK
+
+End-point:
+TDSP_CORE_INST_EXECUTE_INST/acc_reg[14]/D
+
+************************************************************************************
+Launch register
+
+data_out_reg[0] to comb to Capture register
+
+acc_reg[14]
+
+==================================================================================
+10. Power analysis – Very important
+=============================================================================
+=Started 'vectorless' power computation.
+
+Finished power computation.
+
+Completed successfully.
+
+Info=6, Warn=2, Error=0, Fatal=0
+
+What is vectorless power analysis?
+
+Vectorless power estimation calculates power using statistical switching activity assumptions instead of actual simulation-generated switching activity.
+
+There are two common approaches:
+
+Vectorless
+	1 Uses estimated activity
+	
+
+2 Uses simulation activity
+
+3 No actual workload required
+	
+
+Vector-based
 
 
 
+1 ses VCD/SAIF activity
+
+2 Early power estimation
+	
+
+3 Workload-dependent estimation
+======================================================
+Important warning: Dynamic power ignored
+======================================================
+Warning: Ignoring dynamic power during
+power optimization. [POPT-501]
+
+Reason
+Both max_leakage_power and max_dynamic_power
+attributes are set but opt_leakage_to_dynamic_ratio
+is not set.
+
+This means the intended dynamic power optimization is not being incorporated as configured.
+How would you fix it?
+
+Review the power optimization settings and define the intended leakage-to-dynamic optimization ratio.
+
+For example, conceptually:  set_db design:dtmf_recvr_core .opt_leakage_to_dynamic_ratio 0.5
+
+Verify the supported attribute and configuration in your installed Genus release before using this exact command.
+
+Overall power and area report
+4,256
+Total instances
+
+22,175.331
+Total reported area
+
+376.638
+Leakage power (nW)
+
+381,673.157
+Internal power (nW)
 
 
 
+Cell area distribution
+Cell category	Instances	Area
+Sequential	517	4,855.716
+Logic	3,307	7,486.380
+Inverter	373	261.288
+Buffer	55	94.392
+Timing model	4	9,477.555
+Physical cells	0	0
+
+interviewer: Why is timing-model area so high?
+Answer:
+
+I would investigate the four timing-model instances and their physical representations.
+
+In this design, memory and PLL libraries are present. I would verify the actual macro dimensions from LEF and distinguish macro area from standard-cell area.
+
+I would never use the total synthesis area blindly for core-area estimation.
+
+=====================================================================================================
+Interviewer: What is the difference between RTL and a gate-level netlist?
+
+RTL
+	
+
+Gate-level netlist
+
+Behavioral description
+	
+
+Structural description
+
+Verilog operators
+	
+
+Standard-cell instances
+
+Technology independent
+	
+
+Technology dependent
+
+Describes intended functionality
+	
+
+Describes mapped hardware
+
+For example:
 
 
+=====================================================
+15. Commands I expect a 3+ years PD engineer to know
 
+After synthesis, I would run the following checks. Exact command options can differ between Genus releases and UI modes.
 
+Purpose
+	
+
+Command
+
+Check design issues
+	
+
+check_design
+
+Check timing constraints
+	
+
+report_timing -lint
+
+Report clocks
+	
+
+report_clocks
+
+Report area
+	
+
+report_area
+
+Report timing
+	
+
+report_timing
+
+Report power
+	
+
+report_power
+
+Report sequential cells
+	
+
+report_sequential
+
+Report deleted sequential cells
+	
+
+report sequential -deleted
+
+Write synthesized netlist
+	
+
+write_hdl
+
+Write SDC
+	
+
+write_sdc
+
+For a practical synthesis review, I would additionally generate:
+
+    Setup timing reports.
+
+    Hold timing reports.
+
+    Maximum transition reports.
+
+    Maximum fanout reports.
+
+    Unconstrained endpoint reports.
+
+    Cell usage reports.
+
+    Macro mapping reports.
+
+    =========================================
+    16. How to explain your complete synthesis log in an interview
+    ==========================================
+    "I performed RTL synthesis of the DTMF receiver core using Cadence Genus 21.14.
+
+Initially, I configured the synthesis environment and loaded the standard-cell Liberty libraries, macro Liberty libraries and corresponding LEF files.
+
+Then I read the RTL files and elaborated the top-level module dtmf_recvr_core to resolve the complete design hierarchy.
+
+After elaboration, I loaded the SDC constraints, which contained seven clock definitions along with input delays, output delays, false paths and other design constraints.
+
+Next, I performed generic synthesis, where Genus optimized the RTL logic, followed by technology mapping into the available standard-cell libraries.
+
+I then reviewed the mapping and timing reports, checking the critical paths and slack for the different clock groups.
+
+I also analyzed the area and power reports. The reported design contained 4,256 instances, with a total reported area of 22,175.331.
+
+During log analysis, I identified issues such as bitwidth mismatches, undriven ports, unusable library cells, missing LEF definitions and inconsistent library operating conditions.
+
+I would resolve and verify these issues before handing over the netlist for Innovus physical implementation.
+
+Finally, I generated the synthesized gate-level Verilog netlist."
 
