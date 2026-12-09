@@ -12,3 +12,6 @@ fall short. That is why we rely on physically aware synthesis—feeding an initi
 the synthesis tool so it can perform coarse placement, optimize long nets early, insert Integrated Clock Gating cells,
 and bank multibit flip-flops. Ultimately, a good synthesis run hands off a netlist with balanced logic depth, clean SDCs, 
 and minimal congestion hotspots so we aren't fighting unroutable timing paths later in PnR."
+
+
+*fhdjks*
