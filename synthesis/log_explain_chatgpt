@@ -1,0 +1,1472 @@
+# **Cadence Genus Synthesis Log – Complete Interview Preparation**
+
+I will explain this as if you are sitting in a **3+ years experienced Physical Design Engineer interview** and the interviewer has given you this Genus synthesis log.
+
+My objective is not just to explain what each command does. I want you to understand:
+
+1. What Genus is doing internally.
+2. Why we execute each synthesis stage.
+3. What information we extract from the log.
+4. Which warnings are critical and why.
+5. How synthesis results affect the Physical Design flow.
+6. How to justify your observations to an interviewer.
+
+**Design information from your log**
+
+| Parameter                              | Observed value                            |
+| -------------------------------------- | ----------------------------------------- |
+| Tool                                   | Cadence Genus                             |
+| Version                                | 21.14-s082_1                              |
+| Top module                             | `dtmf_recvr_core`                         |
+| Technology library                     | `slow_1v0` and additional macro libraries |
+| Operating condition                    | Slow                                      |
+| Generic effort                         | Medium                                    |
+| Mapping effort                         | Medium                                    |
+| Optimization effort                    | Medium                                    |
+| RTL files                              | Multiple Verilog modules                  |
+| SDC clocks                             | 7 successfully created                    |
+| Total mapped instances in power report | 4,256                                     |
+| Reported total cell area               | 22,175.331                                |
+
+These values are taken from your uploaded log. Area units are library-dependent; the report does not establish a universal unit.
+
+## **1. First understand the complete synthesis flow**
+
+Before reading the log, you should know the sequence of operations.
+
+**1. Library setup**
+
+.lib, LEF, technology information
+
+**2. RTL reading**
+
+read_hdl
+
+**3. Elaboration**
+
+elaborate
+
+**4. Constraint loading**
+
+read_sdc
+
+**5. Generic synthesis**
+
+syn_generic
+
+**6. Technology mapping**
+
+syn_map
+
+**7. Incremental optimization**
+
+syn_opt
+
+**8. Reports and netlist generation**
+
+Timing, area, power, Verilog netlist
+
+The important distinction:
+
+- Generic synthesis converts RTL into technology-independent logic.
+- Technology mapping converts generic logic into actual standard cells from the target library.
+- Optimization improves the mapped design according to timing, area and power constraints.
+
+## **2. Tool initialization and library setup**
+
+### **A. Genus version and license**
+
+Your log:
+
+```
+Version: 21.14-s082_1
+OS: CentOS Linux release 8.5
+Checking out license: Genus_Synthesis
+Periodic Lic check successful
+```
+
+**Interviewer: What do you check first when you open a synthesis log?**
+
+Answer:
+
+I first check the tool version, license status, operating system and execution environment.
+
+Why?
+
+- Tool version helps identify compatibility issues.
+- License confirms the synthesis feature is available.
+- Operating system and environment help identify execution problems.
+- Library compatibility is important for consistent synthesis results.
+
+Your license checkout is successful.
+
+However, Genus reports that this tool version is 1,629 days old. That is not a synthesis failure, but I would verify that the version is approved for the project.
+
+### **B. Synthesis effort settings**
+
+Your script:
+
+```
+set SYN_EFF medium
+set MAP_EFF medium
+set OPT_EFF medium
+
+set_attribute syn_generic_effort $SYN_EFF
+set_attribute syn_map_effort $MAP_EFF
+set_attribute syn_opt_effort $OPT_EFF
+```
+
+There are three effort levels here.
+
+| Parameter | Meaning                          |
+| --------- | -------------------------------- |
+| SYN_EFF   | Generic synthesis effort         |
+| MAP_EFF   | Technology mapping effort        |
+| OPT_EFF   | Post-mapping optimization effort |
+
+**Interviewer: Why do you use medium effort instead of high effort?**
+
+Answer:
+
+Medium effort provides a reasonable balance between synthesis runtime and optimization quality. High effort can explore more optimization opportunities, but may increase runtime.
+
+I select the effort based on design complexity and project timing requirements.
+
+Remember: High effort does not automatically guarantee better PPA.
+
+### **C. Library loading**
+
+Your log:
+
+```
+set_attribute library {
+ ../LIB/slow.lib
+ ../LIB/pll.lib
+ ../LIB/CDK_S128x16.lib
+ ../LIB/CDK_S256x16.lib
+ ../LIB/CDK_R512x16.lib
+}
+```
+
+**Interviewer: What is a Liberty file?**
+
+Answer:
+
+A Liberty `.lib` file contains the logical and timing characteristics of standard cells and macros.
+
+It provides:
+
+- Cell functionality.
+- Cell area.
+- Timing arcs.
+- Setup and hold requirements.
+- Input capacitance.
+- Transition information.
+- Leakage and internal power information.
+
+For example, an AND gate library model contains its logic function, area and delay characteristics.
+
+**Why do we need the slow library?**
+
+The slow library represents a slow operating corner used to evaluate timing under slower cell conditions.
+
+In a real multi-corner flow, I would check all required process, voltage and temperature corners rather than relying on a single library.
+
+### **D. LEF loading**
+
+Your command:
+
+```
+set_attribute lef_library {
+ ../LEF/gsclib045_tech.lef
+ ../LEF/gsclib045_macro.lef
+ ../LEF/pll.lef
+ ../LEF/CDK_S128x16.lef
+ ../LEF/CDK_R512x16.lef
+}
+```
+
+**Interviewer: What is the difference between LEF and Liberty?**
+
+| Liberty (.lib)         | LEF (.lef)           |
+| ---------------------- | -------------------- |
+| Logical information    | Physical information |
+| Timing arcs            | Cell dimensions      |
+| Cell functionality     | Pin locations        |
+| Power information      | Pin geometry         |
+| Setup/hold constraints | Routing obstructions |
+
+**Physical Design justification:**
+
+Genus uses Liberty for timing-driven technology mapping and LEF for physical estimation and consistency.
+
+This is important because the mapped netlist will later be imported into Innovus.
+
+## **3. Most important library warnings in your log**
+
+This is where an interviewer may test your actual experience.
+
+### **Warning 1: Inconsistent nominal operating conditions**
+
+Your log:
+
+```
+Warning: Libraries have inconsistent nominal
+operating conditions. [LBR-38]
+
+slow_1v0 and pll
+slow_1v0 and CDK_S128x16
+slow_1v0 and CDK_S256x16
+slow_1v0 and CDK_R512x16
+```
+
+Your log shows:
+
+| Library        | Voltage | Temperature |
+| -------------- | ------- | ----------- |
+| slow           | 0.90 V  | 125°C       |
+| PLL            | 1.08 V  | 125°C       |
+| SRAM libraries | 1.08 V  | 125°C       |
+
+**Why is this important?**
+
+Timing depends on process, voltage and temperature.
+
+If your standard-cell library is characterized at 0.9 V but your PLL or SRAM is characterized at 1.08 V, you must verify that the operating conditions match the intended design architecture.
+
+**Interview answer:**
+
+I would check the nominal voltage, process and temperature of every library. I would verify whether different voltage domains are intentional and ensure that the timing analysis uses compatible operating conditions.
+
+I would not simply suppress this warning.
+
+### **Warning 2: Missing area attribute**
+
+Your log:
+
+```
+Warning: Libcell has no area attribute. [LBR-43]
+
+CDK_R512x16
+CDK_S128x16
+CDK_S256x16
+pll
+```
+
+**What does it mean?**
+
+The Liberty model does not provide an area value for these cells.
+
+Genus defaults their Liberty area to zero.
+
+Why is this dangerous?
+
+Suppose a memory macro occupies a substantial physical area, but the synthesis tool considers its Liberty area as zero.
+
+Then your synthesis area report may not represent the actual physical footprint.
+
+Your log later reports a timing-model area of 9,477.555 and a separate macro area contribution, so I would inspect how each macro is represented before using the total as a floorplanning estimate.
+
+**What would you do?**
+
+1. Check the macro area in LEF.
+2. Check the macro area in Liberty.
+3. Verify the mapping and physical association.
+4. Confirm the final macro area in Innovus.
+
+### **Warning 3: Missing output function**
+
+Your log:
+
+```
+Missing a function attribute in output pin.
+[LBR-41]
+
+CDK_R512x16/ROM_OUT[0]
+CDK_S128x16/DATA_OUT[0]
+```
+
+**What is the function attribute?**
+
+The function attribute defines the logical behavior of an output pin.
+
+For example:
+
+```
+pin(Y) {
+    direction : output;
+    function : "A & B";
+}
+```
+
+Without a valid function, the tool may treat the cell as a timing model rather than a fully usable logical cell.
+
+**Interview justification:**
+
+For a memory macro, I would verify whether the macro is intentionally represented as a black box or timing-only model, and whether its logical functionality is correctly represented elsewhere.
+
+I would not assume that a macro is correctly mapped just because it appears in the library list.
+
+### **Warning 4: Unusable sequential cells**
+
+Your log:
+
+```
+Warning: Clock function definition makes cell unusable.
+[LBR-141]
+
+TLATNSRX4
+TLATNSRXL
+TLATSRX2
+TLATSRX4
+```
+
+The clock function is invalid or too complex for Genus to interpret.
+
+As a result, Genus cannot infer these sequential cells.
+
+**Why should a PD engineer care?**
+
+The mapper may not be able to use the intended sequential cells. This can affect cell selection and potentially the implementation of the intended RTL behavior.
+
+I would inspect the Liberty sequential definitions and check the `unusable_reason` attribute.
+
+Your library summary also identifies nine unusable cells in `slow.lib` and one unusable cell in each of the PLL and SRAM libraries.
+
+This deserves investigation.
+
+### **Warning 5: Missing physical cell definitions**
+
+Your log:
+
+```
+Warning: Physical cell not defined in library.
+[PHYS-279]
+
+DFFNSRX4
+FILL1
+FILL2
+FILL4
+FILL8
+FILL16
+FILL32
+FILL64
+ANTENNA
+```
+
+**What does this mean?**
+
+The physical cell information is missing from the loaded LEF libraries for the listed cells.
+
+Why is this important in Physical Design?
+
+- Missing standard-cell LEF can prevent correct physical implementation.
+- Missing filler LEF can affect filler insertion.
+- Missing antenna-cell LEF can affect antenna repair.
+- Missing sequential-cell LEF can cause physical mapping inconsistencies.
+
+**My interview answer:**
+
+I would cross-check the logical and physical libraries to ensure every required mapped cell has a corresponding physical abstract.
+
+I would resolve missing cell definitions before proceeding with physical implementation.
+
+## **4. RTL reading –&#x20;**`read_hdl`
+
+Your log:
+
+```
+read_hdl "
+ pllclk.v
+ accum_stat.v
+ alu_32.v
+ arb.v
+ data_bus_mach.v
+ ...
+ dtmf_recvr_core.v
+ ...
+ power_manager.v
+"
+```
+
+You are reading multiple RTL modules into Genus.
+
+**Interviewer: Why do you read all RTL files before elaboration?**
+
+Answer:
+
+Because the top-level design contains multiple submodules. Genus needs to understand module definitions, hierarchy, ports, signals and interconnections before elaboration.
+
+Your top module is:
+
+```
+set DESIGN dtmf_recvr_core
+elaborate $DESIGN
+```
+
+Genus identifies `dtmf_recvr_core` as the top-level module.
+
+### **Important warning: Simulation delay statements**
+
+Your log repeatedly reports:
+
+```
+assign #1 sign = accum[`S_ACC_SIGN];
+```
+
+```
+Warning: Ignoring unsynthesizable delay
+specifier (#<n>) [VLOGPT-35]
+```
+
+**Interviewer: What is&#x20;**`#1`**&#x20;in Verilog?**
+
+Answer:
+
+It is a simulation delay.
+
+For example:
+
+```
+assign #1 out = a & b;
+```
+
+The simulator schedules the output update after one time unit.
+
+But synthesis tools do not implement this behavioral delay as physical hardware.
+
+Genus ignores the delay and synthesizes the underlying logic.
+
+**Why should we check this?**
+
+Because simulation behavior and synthesized hardware behavior must be consistent.
+
+I would remove simulation-only delays from synthesizable RTL or maintain separate simulation models when necessary.
+
+
+
+Informational warning
+
+&#x20;This warning does not automatically mean synthesis failed.
+
+
+
+## **5. Elaboration –&#x20;**`elaborate`
+
+Your log:
+
+```
+elaborate $DESIGN
+```
+
+Output:
+
+```
+Elaborating Design. [ELAB-1]
+
+Elaborating top-level block
+'dtmf_recvr_core'
+
+Elaborating Subdesign
+'power_manager'
+
+Elaborating Subdesign
+'test_control'
+
+Elaborating Subdesign
+'ram_128x16_test'
+```
+
+**What exactly happens during elaboration?**
+
+Elaboration converts RTL descriptions into an internal design representation that the synthesis tool can understand and optimize.
+
+Genus performs:
+
+1. Module hierarchy resolution.
+2. Parameter and macro resolution.
+3. Signal and port connectivity checks.
+4. Width checking.
+5. Process interpretation.
+6. Identification of registers, latches and combinational logic.
+
+For example:
+
+```
+module top;
+  submodule u1 (...);
+endmodule
+```
+
+Genus must identify `submodule`, understand its interface and establish its connectivity to `top`.
+
+### **Critical RTL warning 1: Bitwidth mismatch**
+
+Your log:
+
+```
+Bitwidth mismatch in assignment. [CDFG-372]
+
+Width of left hand side 'next_power_state' [3]
+doesn't match width of right hand side [5]
+
+power_manager.v
+```
+
+This warning occurs repeatedly.
+
+**What does it mean?**
+
+You are assigning a 5-bit expression to a 3-bit signal.
+
+Example:
+
+```
+reg [2:0] next_power_state;
+reg [4:0] state_value;
+
+always @(*) begin
+    next_power_state = state_value;
+end
+```
+
+The left side has 3 bits, while the right side has 5 bits.
+
+The assignment cannot preserve all five bits.
+
+The upper bits are lost through truncation.
+
+**Why is this dangerous?**
+
+Suppose:
+
+```
+state_value = 5'b10110
+```
+
+Assigning it to a 3-bit destination results in:
+
+```
+next_power_state = 3'b110
+```
+
+This can cause incorrect state transitions.
+
+**What would you do?**
+
+I would inspect the RTL and confirm the intended state encoding.
+
+If only three bits are needed, correct the right-hand expression. If five bits are required, increase the destination width.
+
+I would not blindly increase widths without understanding the FSM design.
+
+
+
+High priority
+
+&#x20;Your `power_manager.v` has repeated width mismatch warnings that should be reviewed.
+
+
+
+### **Critical RTL warning 2: Counter width mismatch**
+
+Your log:
+
+```
+Width of left hand side 'counter' [2]
+doesn't match right hand side [4]
+
+Width of left hand side 'counter' [2]
+doesn't match right hand side [32]
+```
+
+A 2-bit counter can represent only:
+
+\\[ 0 \text{ to } 3 \\]
+
+If you assign a 32-bit value to it, the value can be truncated.
+
+**Interviewer: How do you calculate counter width?**
+
+For a counter that needs to represent N distinct values:
+
+\\[ W=\lceil \log_2(N)\rceil \\]
+
+For example, to count from 0 to 15:
+
+\\[ W=\lceil\log_2(16)\rceil=4 \\]
+
+You need four bits.
+
+### **Critical RTL warning 3: Missing sensitivity list signals**
+
+Your log:
+
+```
+Warning: Referenced signals are not added
+in sensitivity list. [CDFG-360]
+
+Signal 'clk_enable_reg'
+Module 'power_manager'
+```
+
+**What is a sensitivity list?**
+
+It specifies which signal changes trigger execution of a procedural block in simulation.
+
+Example of problematic RTL:
+
+```
+always @(clk or reset) begin
+    if (clk_enable_reg)
+        ...
+end
+```
+
+Here `clk_enable_reg` is used but not included in the sensitivity list.
+
+This can cause simulation mismatches.
+
+For combinational logic, use:
+
+```
+always @(*) begin
+    ...
+end
+```
+
+For sequential logic, use the appropriate clock edge:
+
+```
+always @(posedge clk or negedge reset_n) begin
+    ...
+end
+```
+
+**Interview justification:**
+
+I check sensitivity-list warnings because the RTL simulation must correctly represent the synthesized hardware.
+
+### **Critical RTL warning 4: Undriven ports**
+
+Your log:
+
+```
+Undriven module output port. [ELABUTL-123]
+Undriven module input port.  [ELABUTL-127]
+```
+
+Later:
+
+```
+Assuming a logic '0' value for undriven bits
+of output port 't_sdo' in module 'tdsp_core'.
+```
+
+**What is an undriven signal?**
+
+A signal that does not have a valid driver.
+
+For example:
+
+```
+output wire data_out;
+```
+
+If `data_out` is never assigned or connected, it is undriven.
+
+Why is this important?
+
+- It may create incorrect functionality.
+- It may cause constant propagation.
+- It can lead to unexpected logic removal.
+- It may cause mismatches between RTL and gate-level behavior.
+
+**What should I do?**
+
+```
+check_design
+```
+
+Inspect the undriven port and pin sections, identify the actual RTL source and confirm with the designer whether the condition is intentional.
+
+### **Critical RTL warning 5: Unreachable case statements**
+
+Your message summary reports:
+
+```
+CDFG-472 Warning
+Unreachable statements for case item.
+Count: 7
+```
+
+This means some case branches cannot be reached based on the conditions or values recognized by Genus.
+
+Possible reasons:
+
+- Incorrect case encoding.
+- Duplicate case values.
+- Invalid state transitions.
+- Width mismatch.
+- Constant conditions.
+
+I would inspect all seven occurrences rather than assume they are harmless.
+
+### **Critical RTL warning 6: Unused ports and registers**
+
+Your log:
+
+```
+Unused module input port. [CDFG-500]
+Count: 20
+
+Unused module inout port. [CDFG-501]
+Count: 5
+
+Removing unused register. [CDFG-508]
+Count: 4
+```
+
+**What does this mean?**
+
+Some inputs are not used in the module logic, and some registers are not contributing to observable outputs.
+
+Genus can remove unused logic during optimization.
+
+For example:
+
+```
+reg temp;
+
+always @(posedge clk)
+    temp <= data_in;
+```
+
+If `temp` is never used, the corresponding register may be removed.
+
+**Interview answer:**
+
+I check unused signals and registers to identify dead logic, incomplete RTL connections and unnecessary hardware.
+
+However, I verify whether the signals are intentionally unused before accepting the optimization.
+
+## **6. Logic optimization – Generic synthesis**
+
+Your log:
+
+```
+Identified sum-of-products logic
+to be optimized during syn_generic.
+
+Common subexpression eliminated. [CDFG-738]
+Common subexpression kept. [CDFG-739]
+```
+
+**What is common subexpression elimination?**
+
+Suppose RTL contains:
+
+```
+assign x = a & b;
+assign y = a & b;
+```
+
+The tool may share the common AND operation instead of implementing two separate AND gates.
+
+This can reduce area.
+
+However, sharing logic can increase fanout and potentially affect timing.
+
+Genus therefore evaluates whether sharing is beneficial.
+
+Your log also shows:
+
+```
+Optimizing datapath logic. [DPOPT-1]
+Done optimizing datapath logic. [DPOPT-2]
+Optimized a mux chain. [DPOPT-10]
+```
+
+This tells us Genus performed datapath optimization.
+
+For your design, this is relevant because the RTL contains arithmetic and DSP-related modules, including:
+
+- `alu_32`
+- `mult_32_dp`
+- `accum_stat`
+- `tdsp_core`
+
+**Interviewer: What is datapath optimization?**
+
+Answer:
+
+Datapath optimization improves arithmetic and data-selection structures such as adders, multipliers, comparators and mux networks to improve area and timing.
+
+## **7. SDC constraints – One of the most important sections**
+
+Your log:
+
+```
+read_sdc ../Constraints/dtmf_recvr_core_gate.sdc
+```
+
+The result:
+
+```
+"create_clock"       successful 7
+"set_input_delay"    successful 175
+"set_output_delay"   successful 189
+"set_false_path"     successful 2
+"set_case_analysis"  successful 2
+"set_max_fanout"     successful 1
+"set_max_transition" successful 1
+```
+
+Successful SDC loading
+
+This is a very important checkpoint.
+
+**Interviewer: Why do we provide SDC before synthesis?**
+
+Answer:
+
+SDC provides timing and design constraints to the synthesis tool. Genus uses these constraints to perform timing-driven optimization.
+
+Without proper constraints, the tool cannot make meaningful decisions about the intended operating frequency and timing requirements.
+
+### **Seven clocks**
+
+Your SDC creates seven clocks.
+
+The log's mapping summary identifies these clock groups:
+
+| Clock group | Period shown in mapping report |
+| ----------- | ------------------------------ |
+| refclk      | 16 ns                          |
+| m_clk       | 8 ns                           |
+| m_dsram_clk | 16 ns                          |
+| m_rcc_clk   | 16 ns                          |
+| m_ram_clk   | 16 ns                          |
+| m_digit_clk | 16 ns                          |
+| m_spi_clk   | 16 ns                          |
+
+The 8 ns clock corresponds to 125 MHz, while 16 ns corresponds to 62.5 MHz.
+
+\\[ f=\frac{1}{T} \\]
+
+These are the periods reported in the mapping analysis; verify the original clock definitions and generated-clock relationships in the SDC before treating them as the final clock specification.
+
+### **Input delay**
+
+```
+set_input_delay
+```
+
+This represents the external input timing budget relative to a reference clock.
+
+### **Output delay**
+
+```
+set_output_delay
+```
+
+This represents the external timing requirement at output ports.
+
+### **False path**
+
+```
+set_false_path
+```
+
+This tells the timing engine not to analyze selected paths as normal timing paths.
+
+**Interviewer: Can we apply false paths to solve timing violations?**
+
+Answer:
+
+No. False paths must be functionally justified.
+
+For example, asynchronous control paths may be excluded from synchronous timing analysis where appropriate.
+
+I never use false paths simply to hide timing violations.
+
+### **What should you check after reading SDC?**
+
+```
+report_clocks
+report_timing -lint
+check_design
+```
+
+Also check:
+
+- All intended clocks are created.
+- Generated clocks are correctly defined.
+- Input and output delays are complete.
+- Clock uncertainty is appropriate.
+- Clock relationships are correct.
+- Unconstrained paths are identified.
+- False paths and multicycle paths are justified.
+
+One important distinction: seven successful `create_clock` commands do not prove that all seven clocks are correctly constrained.
+
+## **8. Generic synthesis, technology mapping and optimization**
+
+Your log shows:
+
+```
+SYNTH-1 : Synthesizing
+SYNTH-2 : Done synthesizing
+SYNTH-4 : Mapping
+```
+
+It also shows:
+
+```
+Mapping 'dtmf_recvr_core' using 'medium' effort.
+```
+
+### **Generic synthesis –&#x20;**`syn_generic`
+
+The tool transforms RTL into generic logic.
+
+For example:
+
+```
+assign y = a + b;
+```
+
+At this stage, the tool identifies the addition operation and builds an internal logic representation.
+
+### **Technology mapping –&#x20;**`syn_map`
+
+The tool maps the generic logic into actual cells from the loaded libraries.
+
+For example:
+
+**Generic AND operation**
+
+**Mapped NAND / inverter implementation**
+
+**Technology-mapped gate-level netlist**
+
+The exact cells depend on the target library and optimization objectives.
+
+### **Incremental optimization –&#x20;**`syn_opt`
+
+The tool further optimizes the mapped design based on timing, area and power constraints.
+
+Examples include:
+
+- Cell resizing.
+- Buffer insertion.
+- Logic restructuring.
+- Fanout optimization.
+- Timing improvement.
+
+**Interviewer: What is the difference between mapping and optimization?**
+
+Mapping chooses library cells to implement logic.
+
+Optimization improves the resulting mapped circuit to meet the specified design objectives.
+
+## **9. Timing analysis – Most important for Physical Design**
+
+Your log contains actual timing paths.
+
+For example:
+
+```
+Cost Group : refclk
+
+Timing slack : 3045 ps
+
+Start-point:
+TDSP_CORE_INST_DATA_BUS_MACH_INST/
+cb_seqi/data_out_reg[0]/CK
+
+End-point:
+TDSP_CORE_INST_EXECUTE_INST/acc_reg[14]/D
+```
+
+This is a register-to-register timing path.
+
+### **How do you read this path?**
+
+**Launch register**
+
+`data_out_reg[0]`
+
+Combinational logic
+
+**Capture register**
+
+`acc_reg[14]`
+
+The signal launches from the first register, propagates through combinational cells and must arrive at the capture register within the required timing window.
+
+### **What is slack?**
+
+\\[ Slack=Required\ Arrival-Actual\ Arrival \\]
+
+- Positive slack: timing requirement is met.
+- Negative slack: timing violation.
+- Zero slack: exactly meets the requirement.
+
+Your reported slack:
+
+\\[ Slack=3045ps=3.045ns \\]
+
+This is positive slack.
+
+The log also reports another `refclk` path with 1,152 ps slack.
+
+### **Mapping report – clock groups**
+
+Your log:
+
+| Group       | Target | Reported slack |
+| ----------- | ------ | -------------- |
+| refclk      | 477 ps | 3,045 ps       |
+| m_clk       | 228 ps | 7,010 ps       |
+| m_dsram_clk | 440 ps | 10,100 ps      |
+| m_rcc_clk   | 471 ps | 11,014 ps      |
+| m_ram_clk   | 441 ps | 11,319 ps      |
+| m_digit_clk | 469 ps | 15,143 ps      |
+| m_spi_clk   | 469 ps | 15,143 ps      |
+
+These are global mapping estimates, not final post-route signoff results.
+
+**Interviewer: Is positive synthesis slack sufficient to declare timing closure?**
+
+Answer:
+
+No.
+
+Synthesis timing is an estimate. After placement, clock-tree synthesis and routing, physical parasitics, clock skew, coupling and other effects can change timing.
+
+I would verify timing at each physical implementation stage and perform final signoff STA.
+
+### **What is WNS and TNS?**
+
+**WNS – Worst Negative Slack**
+
+The most negative slack among analyzed paths.
+
+**TNS – Total Negative Slack**
+
+The sum of negative slack across violating endpoints, according to the report's aggregation rules.
+
+Your log shows zero TNS and positive mapping slack in the displayed mapping summaries. That is encouraging, but I would still check the final setup and hold reports and ensure all intended endpoints are constrained.
+
+## **10. Power analysis – Very important**
+
+Your log:
+
+```
+Started 'vectorless' power computation.
+
+Finished power computation.
+
+Completed successfully.
+
+Info=6, Warn=2, Error=0, Fatal=0
+```
+
+Genus performed vectorless power analysis.
+
+### **What is vectorless power analysis?**
+
+Vectorless power estimation calculates power using statistical switching activity assumptions instead of actual simulation-generated switching activity.
+
+There are two common approaches:
+
+| Vectorless                  | Vector-based                  |
+| --------------------------- | ----------------------------- |
+| Uses estimated activity     | Uses simulation activity      |
+| No actual workload required | Uses VCD/SAIF activity        |
+| Early power estimation      | Workload-dependent estimation |
+
+### **Important warning: Dynamic power ignored**
+
+Your log:
+
+```
+Warning: Ignoring dynamic power during
+power optimization. [POPT-501]
+```
+
+Reason:
+
+```
+Both max_leakage_power and max_dynamic_power
+attributes are set but opt_leakage_to_dynamic_ratio
+is not set.
+```
+
+This means the intended dynamic power optimization is not being incorporated as configured.
+
+**How would you fix it?**
+
+Review the power optimization settings and define the intended leakage-to-dynamic optimization ratio.
+
+For example, conceptually:
+
+```
+set_db design:dtmf_recvr_core .opt_leakage_to_dynamic_ratio 0.5
+```
+
+Verify the supported attribute and configuration in your installed Genus release before using this exact command.
+
+### **Power report from your log**
+
+**Overall power and area report**
+
+# **4,256**
+
+Total instances
+
+# **22,175.331**
+
+Total reported area
+
+# **376.638**
+
+Leakage power (nW)
+
+# **381,673.157**
+
+Internal power (nW)
+
+**Cell area distribution**
+
+| Cell category  | Instances | Area      |
+| -------------- | --------- | --------- |
+| Sequential     | 517       | 4,855.716 |
+| Logic          | 3,307     | 7,486.380 |
+| Inverter       | 373       | 261.288   |
+| Buffer         | 55        | 94.392    |
+| Timing model   | 4         | 9,477.555 |
+| Physical cells | 0         | 0         |
+
+Values transcribed from the power report. The reported timing-model area includes library models and should not automatically be interpreted as standard-cell area.
+
+### **Interviewer: Why is sequential area important?**
+
+Answer:
+
+Sequential area represents the area occupied by flip-flops and latches.
+
+Your report shows 517 sequential instances.
+
+I would examine the sequential-to-combinational area ratio because it helps me understand the design composition and potential optimization opportunities.
+
+### **Interviewer: Why is timing-model area so high?**
+
+Answer:
+
+I would investigate the four timing-model instances and their physical representations.
+
+In this design, memory and PLL libraries are present. I would verify the actual macro dimensions from LEF and distinguish macro area from standard-cell area.
+
+I would never use the total synthesis area blindly for core-area estimation.
+
+## **11. Memory macros and PLL – Important for your PD interview**
+
+Your design contains:
+
+- `CDK_S128x16`
+- `CDK_S256x16`
+- `CDK_R512x16`
+- `pll`
+
+The power report shows:
+
+| Macro       | Instances |
+| ----------- | --------- |
+| CDK_R512x16 | 1         |
+| CDK_S256x16 | 2         |
+| PLL         | 1         |
+
+This is important because your design is not just standard-cell logic.
+
+It contains macro instances.
+
+**Interviewer: How do you handle macros during Physical Design?**
+
+Answer:
+
+First, I verify the macro Liberty and LEF views.
+
+Then I check:
+
+1. Macro dimensions.
+2. Pin locations.
+3. Power and ground pins.
+4. Timing models.
+5. Placement constraints.
+6. Connectivity.
+7. Macro-specific power requirements.
+
+After importing the netlist into Innovus, I verify that the memory and PLL instances are recognized correctly and that their physical abstracts are available.
+
+This is particularly important because your log already reports library and LEF consistency warnings.
+
+## **12. Script errors – What would you tell the interviewer?**
+
+Your log contains some command errors.
+
+These are not all synthesis failures, but they should be cleaned up.
+
+| Command                        | Error               | Explanation                                    |
+| ------------------------------ | ------------------- | ---------------------------------------------- |
+| `et DESIGN`                    | Invalid command     | Typographical error                            |
+| `read_sdc`                     | Missing argument    | SDC filename not provided                      |
+| `lp_power_optimization_weight` | Invalid attribute   | Unsupported or incorrectly specified attribute |
+| `lp_clock_gating_stylelatch`   | Missing value       | Incorrect command syntax                       |
+| `report_power -depth 1`        | Unrecognized option | Unsupported option in this command version     |
+
+For example, your corrected command is:
+
+```
+read_sdc ../Constraints/dtmf_recvr_core_gate.sdc
+```
+
+The command is successfully executed, and the SDC commands are loaded.
+
+Another example:
+
+Incorrect:
+
+```
+set_db design:dtmf_recvr_core .lp_clock_gating_stylelatch
+```
+
+Correct:
+
+```
+set_db design:dtmf_recvr_core .lp_clock_gating_style latch
+```
+
+**Interview justification:**
+
+I distinguish between command syntax errors, warnings related to design quality and actual synthesis failures.
+
+A corrected command does not automatically mean the underlying design issue has been resolved.
+
+## **13. Gate-level netlist generation**
+
+Your log:
+
+```
+write_hdl >${_OUTPUTS_PATH}/${DESIGN}.v
+```
+
+The output is:
+
+```
+// Generated by Cadence Genus
+// Generated on Dec 8 2026
+
+module arb(...)
+```
+
+This is an important milestone.
+
+Genus writes the synthesized Verilog netlist.
+
+**Interviewer: What is the difference between RTL and a gate-level netlist?**
+
+| RTL                              | Gate-level netlist        |
+| -------------------------------- | ------------------------- |
+| Behavioral description           | Structural description    |
+| Verilog operators                | Standard-cell instances   |
+| Technology independent           | Technology dependent      |
+| Describes intended functionality | Describes mapped hardware |
+
+For example:
+
+RTL:
+
+```
+assign y = a & b;
+```
+
+Mapped netlist:
+
+```
+AND2X1 U1 (
+    .A(a),
+    .B(b),
+    .Y(y)
+);
+```
+
+The exact cell name depends on the target library.
+
+After netlist generation, I would also verify:
+
+- All expected modules are present.
+- Macro instances are preserved.
+- No unresolved references exist.
+- The netlist is functionally equivalent to RTL.
+- The correct top module is generated.
+
+# **14. My priority assessment of your synthesis log**
+
+This is how I would present the findings in an actual client interview.
+
+## **Issues requiring attention**
+
+**RTL width mismatches**
+
+High
+
+`next_power_state`, `power_state` and `counter` have width inconsistencies.
+
+**Undriven ports**
+
+High
+
+Three undriven output-port warnings and one undriven input-port warning in the summary.
+
+**Library consistency**
+
+High
+
+Inconsistent PVT conditions, unusable cells and missing physical definitions.
+
+**Unreachable case items**
+
+Review
+
+Seven warnings requiring RTL inspection.
+
+**Power optimization**
+
+Review
+
+Dynamic power optimization is ignored in the reported configuration.
+
+**Simulation delay statements**
+
+Informational
+
+Ten occurrences of ignored simulation delays.
+
+## **15. Commands I expect a 3+ years PD engineer to know**
+
+After synthesis, I would run the following checks. Exact command options can differ between Genus releases and UI modes.
+
+| Purpose                         | Command                      |
+| ------------------------------- | ---------------------------- |
+| Check design issues             | `check_design`               |
+| Check timing constraints        | `report_timing -lint`        |
+| Report clocks                   | `report_clocks`              |
+| Report area                     | `report_area`                |
+| Report timing                   | `report_timing`              |
+| Report power                    | `report_power`               |
+| Report sequential cells         | `report_sequential`          |
+| Report deleted sequential cells | `report sequential -deleted` |
+| Write synthesized netlist       | `write_hdl`                  |
+| Write SDC                       | `write_sdc`                  |
+
+For a practical synthesis review, I would additionally generate:
+
+- Setup timing reports.
+- Hold timing reports.
+- Maximum transition reports.
+- Maximum fanout reports.
+- Unconstrained endpoint reports.
+- Cell usage reports.
+- Macro mapping reports.
+
+# **16. How to explain your complete synthesis log in an interview**
+
+Here is the answer I would expect you to deliver confidently.
+
+Interview-ready answer
+
+"I performed RTL synthesis of the DTMF receiver core using Cadence Genus 21.14.
+
+Initially, I configured the synthesis environment and loaded the standard-cell Liberty libraries, macro Liberty libraries and corresponding LEF files.
+
+Then I read the RTL files and elaborated the top-level module `dtmf_recvr_core` to resolve the complete design hierarchy.
+
+After elaboration, I loaded the SDC constraints, which contained seven clock definitions along with input delays, output delays, false paths and other design constraints.
+
+Next, I performed generic synthesis, where Genus optimized the RTL logic, followed by technology mapping into the available standard-cell libraries.
+
+I then reviewed the mapping and timing reports, checking the critical paths and slack for the different clock groups.
+
+I also analyzed the area and power reports. The reported design contained 4,256 instances, with a total reported area of 22,175.331.
+
+During log analysis, I identified issues such as bitwidth mismatches, undriven ports, unusable library cells, missing LEF definitions and inconsistent library operating conditions.
+
+I would resolve and verify these issues before handing over the netlist for Innovus physical implementation.
+
+Finally, I generated the synthesized gate-level Verilog netlist."
+
+# **17. Now let's test your interview knowledge**
+
+I don't want you to just read the explanation. I want you to learn how to analyze logs independently.
+
+I will act as the interviewer. Answer one question at a time, and I will evaluate your answer as an experienced PD interviewer.
+
+**Genus synthesis interview quiz**
+
+0/5 answered
+
+**Q1. Your Genus log reports a 3-bit destination and a 5-bit source in an assignment. What is the actual risk?**
+
+Only synthesis runtime increases
+
+Upper bits may be truncated, causing functional errors
+
+The clock frequency automatically decreases
+
+The cell area becomes zero
+
+**Q2. Your SDC successfully creates seven clocks. Can you conclude that the design is fully timing constrained?**
+
+Yes, seven clocks guarantee complete timing constraints
+
+No, I must also check generated clocks, I/O delays, exceptions and unconstrained paths
+
+Yes, if synthesis completes
+
+No, because Genus cannot read multiple clocks
+
+**Q3. Why is a missing LEF definition for a mapped cell important?**
+
+It affects only RTL simulation
+
+It can prevent correct physical implementation and cell placement
+
+It automatically fixes setup violations
+
+It changes the RTL clock period
+
+**Q4. Your synthesis report shows positive slack. Is the design ready for timing signoff?**
+
+Yes, immediately
+
+No, placement, CTS, routing and signoff STA are still required
+
+Yes, if area is small
+
+No, because synthesis cannot estimate timing
+
+**Q5. Why does Genus remove unused registers?**
+
+To reduce unnecessary hardware that does not affect observable outputs
+
+To increase the number of clocks
+
+To create more routing layers
+
+To increase leakage power
+
+Submit answers
+
+**My next recommendation:** Before moving to Innovus, let's inspect the actual SDC and the critical timing paths in your Genus reports. Those two areas will help you develop the strongest interview-level understanding of synthesis and timing analysis.
